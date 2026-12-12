@@ -46,7 +46,8 @@ export function openReadout(gd, label) {
       ['drawn / s', fmt(live.draws.length / 2, 0)], ['display / s', fmt(live.ticks.length / 2, 0)],
       ['frame ms p50 / p95', live.ms.length ? `${fmt(q(live.ms.map((x) => x[1]), 0.5))} / ${fmt(q(live.ms.map((x) => x[1]), 0.95))}` : '–'],
       ['canvas', c ? `${c.width}×${c.height} · ${fmt((c.width * c.height) / 1e6, 2)} MP` : '–'],
-      ['profile', s ? `${s.label || s.preset || '–'}` : '–'],
+      ['profile', s ? `${s.label || s.preset || '–'}${s.why ? ' · ' + s.why : ''}` : '–'],
+      ['graphics', s && s.gpuClass ? `${s.gpuClass}${s.gpuWhy ? ' · ' + s.gpuWhy : ''}` : '–'],
     ];
     if (w) { const p = prevW || w; rows.push(['last 0.5 s', `grains drawn ${w.bloomDraws - p.bloomDraws} · resting ${w.bloomAsleep - p.bloomAsleep} · shadow ${w.shadowDraws - p.shadowDraws}`]); prevW = { ...w }; }
     if (s && s.gov) rows.push(['resolution', `${s.gov} · ${fmt((s.scale || 1) * (s.scale || 1) * 100, 0)} %${s.pending ? ' · step waits for rest' : ''} · ${s.changes ?? 0} changes`]);
@@ -79,7 +80,7 @@ export function openReadout(gd, label) {
     out.push(`First Light test · ${label}`);
     out.push(`Scrolling (45 s): ${fmt(A.draws / secA)} fps drawn, typical frame ${fmt(q(A.ms, 0.5))} ms, slow frames (p95) ${fmt(q(A.ms, 0.95))} ms, worst 1 % ${fmt(q(A.ms, 0.99))} ms, ${fmt(avg(A.mp), 2)} MP on average`);
     out.push(`Reading (10 s): ${fmt(B.draws / secB)} frames drawn per second`);
-    if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
+    if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.why ? ` (${s.why})` : ''}${s.gpuClass ? `, graphics ${s.gpuClass}${s.gpuWhy ? ` (${s.gpuWhy})` : ''}` : ''}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
     out.push(`Display: ${fmt(live.ticks.length / 2, 0)} Hz, screen ${screen.width}×${screen.height} @${devicePixelRatio}, window ${innerWidth}×${innerHeight}`);
     out.push(`Browser: ${ua}`);
     try { const a = navigator.gpu && (await navigator.gpu.requestAdapter()); if (a && a.info) out.push(`GPU: ${[a.info.vendor, a.info.architecture, a.info.description].filter(Boolean).join(' · ') || '(not given)'}`); } catch (e) { /* */ }
