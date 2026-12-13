@@ -25,10 +25,10 @@ export function openReadout(gd, label) {
   const live = { draws: [], ticks: [], ms: [] };
   const loop = (now) => {
     if (stop) return;
-    ticks++; live.ticks.push(now);
+    ticks++; live.ticks.push(now); if (rec) rec.ticks = (rec.ticks || 0) + 1;
     const w = work(), f = w ? w.frames : 0;
     if (f !== lastF) {
-      if (lastF >= 0) { if (lastDraw != null) { const d = now - lastDraw; if (rec) rec.ms.push(d); live.ms.push([now, d]); } lastDraw = now; live.draws.push(now); if (rec) rec.draws++; }
+      if (lastF >= 0) { if (lastDraw != null) { const d = now - lastDraw; if (rec) rec.ms.push(d); live.ms.push([now, d]); } lastDraw = now; live.draws.push(now); if (rec) { rec.draws++; if (rec.why) { const s = stats(); const k = (s && s.drawWhy) || '(none)'; rec.why[k] = (rec.why[k] || 0) + 1; } } }
       lastF = f;
     }
     if (rec) { const c = canvas(); if (c) rec.mp.push((c.width * c.height) / 1e6); }
@@ -78,18 +78,24 @@ export function openReadout(gd, label) {
     // 2. reading the last scene: 10 s, hands off (the wind keeps the cloud moving)
     $('st').textContent = 'Reading the last scene (10 s)…';
     await wait(800);
-    rec = { ms: [], mp: [], draws: 0 }; const t1 = performance.now(); await wait(10000); const B = rec; rec = null; const secB = (performance.now() - t1) / 1000;
+    rec = { ms: [], mp: [], draws: 0, why: {} }; const t1 = performance.now(); await wait(10000); const B = rec; rec = null; const secB = (performance.now() - t1) / 1000;
     const s = stats(), ua = navigator.userAgent;
     const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     out.push(`First Light test · ${label}`);
     out.push(`Scrolling (45 s): ${fmt(A.draws / secA)} fps drawn, typical frame ${fmt(q(A.ms, 0.5))} ms, slow frames (p95) ${fmt(q(A.ms, 0.95))} ms, worst 1 % ${fmt(q(A.ms, 0.99))} ms, ${fmt(avg(A.mp), 2)} MP on average`);
     out.push(`Reading (10 s): ${fmt(B.draws / secB)} frames drawn per second`);
+    // 0.35.3b: why the frames were drawn while reading, and the display's rate in each phase
+    const whyB = Object.entries(B.why || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${Math.round((n / Math.max(1, B.draws)) * 100)} %`).join(', ');
+    out.push(`Drawing because (reading): ${whyB || '–'}`);
+    out.push(`Display ticks: scrolling ${fmt((A.ticks || 0) / secA, 0)}/s, reading ${fmt((B.ticks || 0) / secB, 0)}/s`);
     if (passesA && passesA.totalMs != null) out.push(`GPU passes at the end of the scroll: ${fmt(passesA.totalMs, 2)} ms (engine passes, models not included): ` + passesA.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
     else out.push('GPU passes: no timestamp queries in this browser');
     if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.why ? ` (${s.why})` : ''}${s.gpuClass ? `, graphics ${s.gpuClass}${s.gpuWhy ? ` (${s.gpuWhy})` : ''}` : ''}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
     out.push(`Display: ${fmt(live.ticks.length / 2, 0)} Hz, screen ${screen.width}×${screen.height} @${devicePixelRatio}, window ${innerWidth}×${innerHeight}`);
     out.push(`Browser: ${ua}`);
     try { const a = navigator.gpu && (await navigator.gpu.requestAdapter()); if (a && a.info) out.push(`GPU: ${[a.info.vendor, a.info.architecture, a.info.description].filter(Boolean).join(' · ') || '(not given)'}`); } catch (e) { /* */ }
+    // 0.35.3b: the governor's decisions during the test, with their reasons
+    try { const gv = gd && gd.perf && gd.perf.governor; if (gv && gv.log) { const since = gv.log.filter((e) => e.t >= t0 - 1000); out.push(`Resolution changes: ${since.length ? since.map((e) => `${((e.t - t0) / 1000).toFixed(1)} s → ${Math.round(e.scale * e.scale * 100)} % (${e.why})`).join('; ') : 'none'}${gv.settled ? ' · settled' : ''}${gv.gpuDistrusted ? ` · GPU reading ignored ${gv.gpuDistrusted}×` : ''}`); } } catch (e) { /* */ }
     $('out').value = out.join('\n'); $('out').hidden = false; $('copy').hidden = false; $('run').disabled = false;
     $('st').textContent = 'Done. Copy the result and paste it into the chat.';
   };
