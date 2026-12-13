@@ -53,6 +53,9 @@ export function openReadout(gd, label) {
     if (s && s.gov) rows.push(['resolution', `${s.gov} · ${fmt((s.scale || 1) * (s.scale || 1) * 100, 0)} %${s.pending ? ' · step waits for rest' : ''} · ${s.changes ?? 0} changes`]);
     if (s && s.ambientFps != null) rows.push(['ambient', `${s.ambientFps || 'display'} fps · ${s.ambientSkips} frames spared`]);
     if (s && s.lowPower) rows.push(['phone', 'Low Power Mode (30 Hz)']);
+    // 0.35.3: GPU time per pass (timestamp queries, engine passes only)
+    if (s && s.passes && s.passes.totalMs != null) rows.push(['GPU passes', `${fmt(s.passes.totalMs, 2)} ms: ` + s.passes.groups.slice(0, 4).map((g) => `${g.name} ${fmt(g.ms, 1)}`).join(' · ')]);
+    if (s && s.settled) rows.push(['resolution', `settled after ${s.reversals} reversals`]);
     if (s && s.drawWhy !== undefined) rows.push(['drawing because', s.drawWhy || (s.idle ? 'idle: nothing drawn' : '–')]);
     $('live').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
     setTimeout(paint, 500);
@@ -71,6 +74,7 @@ export function openReadout(gd, label) {
     rec = { ms: [], mp: [], draws: 0 }; const t0 = performance.now();
     await new Promise((res) => { const step = (now) => { const t = Math.min(1, (now - t0) / 45000); scrollTo01(t); if (t < 1 && !stop) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); });
     const A = rec; rec = null; const secA = (performance.now() - t0) / 1000;
+    const passesA = (stats() || {}).passes || null;   // 0.35.3: smoothed per-pass GPU time at the end of the scroll
     // 2. reading the last scene: 10 s, hands off (the wind keeps the cloud moving)
     $('st').textContent = 'Reading the last scene (10 s)…';
     await wait(800);
@@ -80,6 +84,8 @@ export function openReadout(gd, label) {
     out.push(`First Light test · ${label}`);
     out.push(`Scrolling (45 s): ${fmt(A.draws / secA)} fps drawn, typical frame ${fmt(q(A.ms, 0.5))} ms, slow frames (p95) ${fmt(q(A.ms, 0.95))} ms, worst 1 % ${fmt(q(A.ms, 0.99))} ms, ${fmt(avg(A.mp), 2)} MP on average`);
     out.push(`Reading (10 s): ${fmt(B.draws / secB)} frames drawn per second`);
+    if (passesA && passesA.totalMs != null) out.push(`GPU passes at the end of the scroll: ${fmt(passesA.totalMs, 2)} ms (engine passes, models not included): ` + passesA.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
+    else out.push('GPU passes: no timestamp queries in this browser');
     if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.why ? ` (${s.why})` : ''}${s.gpuClass ? `, graphics ${s.gpuClass}${s.gpuWhy ? ` (${s.gpuWhy})` : ''}` : ''}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
     out.push(`Display: ${fmt(live.ticks.length / 2, 0)} Hz, screen ${screen.width}×${screen.height} @${devicePixelRatio}, window ${innerWidth}×${innerHeight}`);
     out.push(`Browser: ${ua}`);
