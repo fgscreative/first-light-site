@@ -56,6 +56,8 @@ export function openReadout(gd, label) {
     // 0.35.3: GPU time per pass (timestamp queries, engine passes only)
     if (s && s.passes && s.passes.totalMs != null) rows.push(['GPU passes', `${fmt(s.passes.totalMs, 2)} ms: ` + s.passes.groups.slice(0, 4).map((g) => `${g.name} ${fmt(g.ms, 1)}`).join(' · ')]);
     if (s && s.settled) rows.push(['resolution', `settled after ${s.reversals} reversals`]);
+    // 0.36: the cloud march (one texel of each L × L block per frame) and its light
+    if (s && s.clouds) rows.push(['clouds', s.clouds.lattice > 1 ? `1 texel in ${s.clouds.lattice * s.clouds.lattice} per frame (${s.clouds.lattice} × ${s.clouds.lattice}), light ${s.clouds.light === 'cut' ? '2 steps behind thick cloud' : 'full'}` : `every texel per frame (as 0.35.3b), light ${s.clouds.light === 'cut' ? 'cut' : 'full'}`]);
     if (s && s.drawWhy !== undefined) rows.push(['drawing because', s.drawWhy || (s.idle ? 'idle: nothing drawn' : '–')]);
     $('live').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
     setTimeout(paint, 500);
@@ -80,6 +82,7 @@ export function openReadout(gd, label) {
     await wait(800);
     rec = { ms: [], mp: [], draws: 0, why: {} }; const t1 = performance.now(); await wait(10000); const B = rec; rec = null; const secB = (performance.now() - t1) / 1000;
     const s = stats(), ua = navigator.userAgent;
+    const passesB = s && s.passes ? s.passes : null;   // 0.36: the same after 10 s of reading (cloud at rest: 4 × 4 lattice)
     const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     out.push(`First Light test · ${label}`);
     out.push(`Scrolling (45 s): ${fmt(A.draws / secA)} fps drawn, typical frame ${fmt(q(A.ms, 0.5))} ms, slow frames (p95) ${fmt(q(A.ms, 0.95))} ms, worst 1 % ${fmt(q(A.ms, 0.99))} ms, ${fmt(avg(A.mp), 2)} MP on average`);
@@ -90,6 +93,8 @@ export function openReadout(gd, label) {
     out.push(`Display ticks: scrolling ${fmt((A.ticks || 0) / secA, 0)}/s, reading ${fmt((B.ticks || 0) / secB, 0)}/s`);
     if (passesA && passesA.totalMs != null) out.push(`GPU passes at the end of the scroll: ${fmt(passesA.totalMs, 2)} ms (engine passes, models not included): ` + passesA.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
     else out.push('GPU passes: no timestamp queries in this browser');
+    if (passesB && passesB.totalMs != null) out.push(`GPU passes while reading: ${fmt(passesB.totalMs, 2)} ms: ` + passesB.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
+    if (s && s.clouds) out.push(`Clouds: ${s.clouds.lattice > 1 ? 'lattice ' + s.clouds.lattice + ' × ' + s.clouds.lattice + ' at the end' : 'every texel (as 0.35.3b)'}, light ${s.clouds.light}`);
     if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.why ? ` (${s.why})` : ''}${s.gpuClass ? `, graphics ${s.gpuClass}${s.gpuWhy ? ` (${s.gpuWhy})` : ''}` : ''}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
     out.push(`Display: ${fmt(live.ticks.length / 2, 0)} Hz, screen ${screen.width}×${screen.height} @${devicePixelRatio}, window ${innerWidth}×${innerHeight}`);
     out.push(`Browser: ${ua}`);
