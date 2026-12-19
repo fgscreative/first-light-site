@@ -25,10 +25,10 @@ export function openReadout(gd, label) {
   const live = { draws: [], ticks: [], ms: [] };
   const loop = (now) => {
     if (stop) return;
-    ticks++; live.ticks.push(now);
+    ticks++; live.ticks.push(now); if (rec) rec.ticks = (rec.ticks || 0) + 1;
     const w = work(), f = w ? w.frames : 0;
     if (f !== lastF) {
-      if (lastF >= 0) { if (lastDraw != null) { const d = now - lastDraw; if (rec) rec.ms.push(d); live.ms.push([now, d]); } lastDraw = now; live.draws.push(now); if (rec) rec.draws++; }
+      if (lastF >= 0) { if (lastDraw != null) { const d = now - lastDraw; if (rec) rec.ms.push(d); live.ms.push([now, d]); } lastDraw = now; live.draws.push(now); if (rec) { rec.draws++; if (rec.why) { const s = stats(); const k = (s && s.drawWhy) || '(none)'; rec.why[k] = (rec.why[k] || 0) + 1; } } }
       lastF = f;
     }
     if (rec) { const c = canvas(); if (c) rec.mp.push((c.width * c.height) / 1e6); }
@@ -46,12 +46,18 @@ export function openReadout(gd, label) {
       ['drawn / s', fmt(live.draws.length / 2, 0)], ['display / s', fmt(live.ticks.length / 2, 0)],
       ['frame ms p50 / p95', live.ms.length ? `${fmt(q(live.ms.map((x) => x[1]), 0.5))} / ${fmt(q(live.ms.map((x) => x[1]), 0.95))}` : '–'],
       ['canvas', c ? `${c.width}×${c.height} · ${fmt((c.width * c.height) / 1e6, 2)} MP` : '–'],
-      ['profile', s ? `${s.label || s.preset || '–'}` : '–'],
+      ['profile', s ? `${s.label || s.preset || '–'}${s.why ? ' · ' + s.why : ''}` : '–'],
+      ['graphics', s && s.gpuClass ? `${s.gpuClass}${s.gpuWhy ? ' · ' + s.gpuWhy : ''}` : '–'],
     ];
     if (w) { const p = prevW || w; rows.push(['last 0.5 s', `grains drawn ${w.bloomDraws - p.bloomDraws} · resting ${w.bloomAsleep - p.bloomAsleep} · shadow ${w.shadowDraws - p.shadowDraws}`]); prevW = { ...w }; }
     if (s && s.gov) rows.push(['resolution', `${s.gov} · ${fmt((s.scale || 1) * (s.scale || 1) * 100, 0)} %${s.pending ? ' · step waits for rest' : ''} · ${s.changes ?? 0} changes`]);
     if (s && s.ambientFps != null) rows.push(['ambient', `${s.ambientFps || 'display'} fps · ${s.ambientSkips} frames spared`]);
     if (s && s.lowPower) rows.push(['phone', 'Low Power Mode (30 Hz)']);
+    // 0.35.3: GPU time per pass (timestamp queries, engine passes only)
+    if (s && s.passes && s.passes.totalMs != null) rows.push(['GPU passes', `${fmt(s.passes.totalMs, 2)} ms: ` + s.passes.groups.slice(0, 4).map((g) => `${g.name} ${fmt(g.ms, 1)}`).join(' · ')]);
+    if (s && s.settled) rows.push(['resolution', `settled after ${s.reversals} reversals`]);
+    // 0.36: the cloud march (one texel of each L × L block per frame) and its light
+    if (s && s.clouds) rows.push(['clouds', s.clouds.lattice > 1 ? `1 texel in ${s.clouds.lattice * s.clouds.lattice} per frame (${s.clouds.lattice} × ${s.clouds.lattice}), light ${s.clouds.light === 'cut' ? '2 steps behind thick cloud' : 'full'}` : `every texel per frame (as 0.35.3b), light ${s.clouds.light === 'cut' ? 'cut' : 'full'}`]);
     if (s && s.drawWhy !== undefined) rows.push(['drawing because', s.drawWhy || (s.idle ? 'idle: nothing drawn' : '–')]);
     $('live').innerHTML = rows.map(([k, v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
     setTimeout(paint, 500);
@@ -70,19 +76,31 @@ export function openReadout(gd, label) {
     rec = { ms: [], mp: [], draws: 0 }; const t0 = performance.now();
     await new Promise((res) => { const step = (now) => { const t = Math.min(1, (now - t0) / 45000); scrollTo01(t); if (t < 1 && !stop) requestAnimationFrame(step); else res(); }; requestAnimationFrame(step); });
     const A = rec; rec = null; const secA = (performance.now() - t0) / 1000;
+    const passesA = (stats() || {}).passes || null;   // 0.35.3: smoothed per-pass GPU time at the end of the scroll
     // 2. reading the last scene: 10 s, hands off (the wind keeps the cloud moving)
     $('st').textContent = 'Reading the last scene (10 s)…';
     await wait(800);
-    rec = { ms: [], mp: [], draws: 0 }; const t1 = performance.now(); await wait(10000); const B = rec; rec = null; const secB = (performance.now() - t1) / 1000;
+    rec = { ms: [], mp: [], draws: 0, why: {} }; const t1 = performance.now(); await wait(10000); const B = rec; rec = null; const secB = (performance.now() - t1) / 1000;
     const s = stats(), ua = navigator.userAgent;
+    const passesB = s && s.passes ? s.passes : null;   // 0.36: the same after 10 s of reading (cloud at rest: 4 × 4 lattice)
     const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
     out.push(`First Light test · ${label}`);
     out.push(`Scrolling (45 s): ${fmt(A.draws / secA)} fps drawn, typical frame ${fmt(q(A.ms, 0.5))} ms, slow frames (p95) ${fmt(q(A.ms, 0.95))} ms, worst 1 % ${fmt(q(A.ms, 0.99))} ms, ${fmt(avg(A.mp), 2)} MP on average`);
     out.push(`Reading (10 s): ${fmt(B.draws / secB)} frames drawn per second`);
-    if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
+    // 0.35.3b: why the frames were drawn while reading, and the display's rate in each phase
+    const whyB = Object.entries(B.why || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${Math.round((n / Math.max(1, B.draws)) * 100)} %`).join(', ');
+    out.push(`Drawing because (reading): ${whyB || '–'}`);
+    out.push(`Display ticks: scrolling ${fmt((A.ticks || 0) / secA, 0)}/s, reading ${fmt((B.ticks || 0) / secB, 0)}/s`);
+    if (passesA && passesA.totalMs != null) out.push(`GPU passes at the end of the scroll: ${fmt(passesA.totalMs, 2)} ms (engine passes, models not included): ` + passesA.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
+    else out.push('GPU passes: no timestamp queries in this browser');
+    if (passesB && passesB.totalMs != null) out.push(`GPU passes while reading: ${fmt(passesB.totalMs, 2)} ms: ` + passesB.groups.map((g) => `${g.name} ${fmt(g.ms, 2)}`).join(', '));
+    if (s && s.clouds) out.push(`Clouds: ${s.clouds.lattice > 1 ? 'lattice ' + s.clouds.lattice + ' × ' + s.clouds.lattice + ' at the end' : 'every texel (as 0.35.3b)'}, light ${s.clouds.light}`);
+    if (s) out.push(`Engine: profile ${s.label || s.preset || '?'}${s.why ? ` (${s.why})` : ''}${s.gpuClass ? `, graphics ${s.gpuClass}${s.gpuWhy ? ` (${s.gpuWhy})` : ''}` : ''}${s.gov ? `, resolution ${s.gov} ${fmt((s.scale || 1) ** 2 * 100, 0)} % at the end, ${s.changes} changes` : ''}${s.ambientFps != null ? `, ambient ${s.ambientFps || 'display'} fps` : ''}`);
     out.push(`Display: ${fmt(live.ticks.length / 2, 0)} Hz, screen ${screen.width}×${screen.height} @${devicePixelRatio}, window ${innerWidth}×${innerHeight}`);
     out.push(`Browser: ${ua}`);
     try { const a = navigator.gpu && (await navigator.gpu.requestAdapter()); if (a && a.info) out.push(`GPU: ${[a.info.vendor, a.info.architecture, a.info.description].filter(Boolean).join(' · ') || '(not given)'}`); } catch (e) { /* */ }
+    // 0.35.3b: the governor's decisions during the test, with their reasons
+    try { const gv = gd && gd.perf && gd.perf.governor; if (gv && gv.log) { const since = gv.log.filter((e) => e.t >= t0 - 1000); out.push(`Resolution changes: ${since.length ? since.map((e) => `${((e.t - t0) / 1000).toFixed(1)} s → ${Math.round(e.scale * e.scale * 100)} % (${e.why})`).join('; ') : 'none'}${gv.settled ? ' · settled' : ''}${gv.gpuDistrusted ? ` · GPU reading ignored ${gv.gpuDistrusted}×` : ''}`); } } catch (e) { /* */ }
     $('out').value = out.join('\n'); $('out').hidden = false; $('copy').hidden = false; $('run').disabled = false;
     $('st').textContent = 'Done. Copy the result and paste it into the chat.';
   };
